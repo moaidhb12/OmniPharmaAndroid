@@ -1,0 +1,62 @@
+package com.omnipharm.app;
+
+import android.app.*;
+import android.os.Bundle;
+import android.graphics.Color;
+import android.graphics.Typeface;
+import android.view.*;
+import android.widget.*;
+import android.text.InputType;
+import android.content.*;
+import android.graphics.drawable.GradientDrawable;
+import com.google.firebase.FirebaseApp;
+import com.google.firebase.FirebaseOptions;
+import com.google.firebase.auth.FirebaseAuth;
+import com.google.firebase.auth.FirebaseUser;
+import com.google.firebase.firestore.*;
+import java.util.*;
+
+public class MainActivity extends Activity {
+    private final int navy=Color.rgb(12,48,91), blue=Color.rgb(25,91,158), teal=Color.rgb(20,157,151), pale=Color.rgb(242,247,252), ink=Color.rgb(28,43,60);
+    private FirebaseAuth auth; private FirebaseFirestore db; private LinearLayout root, body; private String role="patient";
+    private EditText emailBox, passBox, nameBox, phoneBox;
+    @Override public void onCreate(Bundle state){super.onCreate(state); getWindow().setStatusBarColor(navy); getWindow().setNavigationBarColor(navy);
+        try {
+            FirebaseApp.initializeApp(this); // Reads app/google-services.json
+            auth=FirebaseAuth.getInstance(); db=FirebaseFirestore.getInstance();
+            if(auth.getCurrentUser()!=null) dashboard(); else welcome();
+        } catch(Exception e){showError("Firebase setup is incomplete. Add the Android google-services.json file, then rebuild. Details: "+e.getMessage());}
+    }
+    private void shell(String title){root=new LinearLayout(this); root.setOrientation(1); root.setBackgroundColor(pale); setContentView(root);
+        LinearLayout bar=new LinearLayout(this); bar.setPadding(22,20,22,20); bar.setGravity(Gravity.CENTER_VERTICAL); bar.setBackgroundColor(navy);
+        TextView brand=txt("✚  OMNI PHARMA",20,Color.WHITE,true); bar.addView(brand,new LinearLayout.LayoutParams(0,-2,1)); root.addView(bar);
+        ScrollView scroll=new ScrollView(this); root.addView(scroll,new LinearLayout.LayoutParams(-1,0,1)); body=new LinearLayout(this); body.setOrientation(1); body.setPadding(22,24,22,32); scroll.addView(body);
+    }
+    private TextView txt(String s,int size,int color,boolean bold){TextView t=new TextView(this);t.setText(s);t.setTextSize(size);t.setTextColor(color);if(bold)t.setTypeface(null,Typeface.BOLD);return t;}
+    private GradientDrawable bg(int color,int radius){GradientDrawable d=new GradientDrawable();d.setColor(color);d.setCornerRadius(radius);return d;}
+    private void heading(String title,String sub){TextView h=txt(title,25,navy,true);body.addView(h);TextView s=txt(sub,14,Color.GRAY,false);LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-1,-2);p.topMargin=7;p.bottomMargin=22;body.addView(s,p);}
+    private EditText field(String hint,int type){EditText e=new EditText(this);e.setSingleLine(true);e.setTextSize(15);e.setHint(hint);e.setInputType(type);e.setPadding(16,10,16,10);e.setBackground(bg(Color.WHITE,14));LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-1,54);p.bottomMargin=12;body.addView(e,p);return e;}
+    private Button button(String label,Runnable action){Button b=new Button(this);b.setText(label);b.setTextColor(Color.WHITE);b.setAllCaps(false);b.setTextSize(15);b.setBackground(bg(blue,14));LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-1,54);p.bottomMargin=12;body.addView(b,p);b.setOnClickListener(v->action.run());return b;}
+    private void link(String label,Runnable action){TextView t=txt(label,14,blue,true);t.setGravity(Gravity.CENTER);t.setPadding(8,15,8,15);body.addView(t);t.setOnClickListener(v->action.run());}
+    private void welcome(){shell("Welcome");LinearLayout spacer=new LinearLayout(this);spacer.setMinimumHeight(35);body.addView(spacer);heading("Healthcare, made easier.","Find medicines and connect with pharmacies near you.");button("Patient account",()->{role="patient";register();});button("Pharmacy account",()->{role="pharmacy";register();});button("Sign in",()->login());}
+    private void register(){shell("Create account");heading("Create your account",role.equals("patient")?"Join Omni Pharma as a patient":"Register your pharmacy");nameBox=field(role.equals("patient")?"Full name":"Pharmacy name",InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_FLAG_CAP_WORDS);phoneBox=field("Phone number",InputType.TYPE_CLASS_PHONE);emailBox=field("Email address",InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS);passBox=field("Password (6 characters minimum)",InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        button("Create account",()->doRegister());link("Already have an account? Sign in",()->login());link("Back",()->welcome());}
+    private void login(){shell("Sign in");heading("Welcome back","Sign in to continue to Omni Pharma");emailBox=field("Email address",InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS);passBox=field("Password",InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_PASSWORD);button("Sign in",()->doLogin());link("Create a new account",()->welcome());}
+    private void doRegister(){String n=nameBox.getText().toString().trim(), ph=phoneBox.getText().toString().trim(), em=emailBox.getText().toString().trim(), pw=passBox.getText().toString();if(n.isEmpty()||em.isEmpty()||pw.length()<6){showError("Enter your name, valid email and a password of at least 6 characters.");return;}loading(true);
+        auth.createUserWithEmailAndPassword(em,pw).addOnCompleteListener(task->{if(!task.isSuccessful()){loading(false);showError(message(task.getException()));return;}FirebaseUser u=auth.getCurrentUser();Map<String,Object> data=new HashMap<>();data.put("uid",u.getUid());data.put("name",n);data.put("phone",ph);data.put("email",em);data.put("role",role);data.put("createdAt",FieldValue.serverTimestamp());
+            db.collection("users").document(u.getUid()).set(data,SetOptions.merge()).addOnCompleteListener(save->{if(!save.isSuccessful()){loading(false);showError("Account created, but profile save failed: "+message(save.getException()));return;}if(role.equals("pharmacy"))db.collection("pharmacies").document(u.getUid()).set(data,SetOptions.merge());loading(false);dashboard();});});}
+    private void doLogin(){String em=emailBox.getText().toString().trim(),pw=passBox.getText().toString();if(em.isEmpty()||pw.isEmpty()){showError("Enter email and password.");return;}loading(true);auth.signInWithEmailAndPassword(em,pw).addOnCompleteListener(task->{if(!task.isSuccessful()){loading(false);showError(message(task.getException()));return;}loading(false);dashboard();});}
+    private void dashboard(){FirebaseUser u=auth.getCurrentUser();if(u==null){welcome();return;}db.collection("users").document(u.getUid()).get().addOnSuccessListener(doc->{String r=doc.getString("role");if("pharmacy".equals(r))pharmacyHome(doc.getString("name"));else patientHome(doc.getString("name"));}).addOnFailureListener(e->showError("Could not load profile: "+message(e)));}
+    private void top(String name,String subtitle){shell("Dashboard");heading("Hello, "+(name==null?"there":name),subtitle);}
+    private void patientHome(String name){top(name,"Search for medicines available at registered pharmacies.");EditText search=field("Enter medicine name",InputType.TYPE_CLASS_TEXT);button("Search medicines",()->searchMedicine(search.getText().toString().trim()));button("My account",()->profile());button("Sign out",()->signOut());}
+    private void searchMedicine(String q){if(q.isEmpty()){showError("Enter a medicine name.");return;}shell("Search results");heading("Available medicines","Matching pharmacies for: "+q);db.collection("medicines").whereEqualTo("available",true).get().addOnSuccessListener(s->{boolean any=false;for(DocumentSnapshot d:s){String med=d.getString("name");if(med!=null&&med.toLowerCase().contains(q.toLowerCase())){any=true;String pharmacy=d.getString("pharmacyName"),price=d.getString("price"),phone=d.getString("phone");card(med,pharmacy==null?"Pharmacy":pharmacy,"Price: "+(price==null?"Not listed":price)+"\nContact: "+(phone==null?"Not listed":phone));}}if(!any)body.addView(txt("No available matching medicines found.",15,Color.GRAY,false));button("Back to dashboard",()->dashboard());}).addOnFailureListener(e->showError(message(e)));}
+    private void pharmacyHome(String name){top(name,"Manage your medicine listings.");button("Add a medicine",()->addMedicine(name));button("My listed medicines",()->myMedicines());button("My account",()->profile());button("Sign out",()->signOut());}
+    private void addMedicine(String pharmacy){shell("Add medicine");heading("New medicine listing","Add the medicine details for patients to find.");EditText n=field("Medicine name",InputType.TYPE_CLASS_TEXT);EditText p=field("Price",InputType.TYPE_CLASS_TEXT);EditText phone=field("Contact phone",InputType.TYPE_CLASS_PHONE);button("Save medicine",()->{String name=n.getText().toString().trim(),price=p.getText().toString().trim();if(name.isEmpty()||price.isEmpty()){showError("Enter medicine name and price.");return;}FirebaseUser u=auth.getCurrentUser();Map<String,Object> m=new HashMap<>();m.put("name",name);m.put("price",price);m.put("phone",phone.getText().toString().trim());m.put("pharmacyName",pharmacy);m.put("pharmacyId",u.getUid());m.put("available",true);m.put("createdAt",FieldValue.serverTimestamp());db.collection("medicines").add(m).addOnSuccessListener(x->{new AlertDialog.Builder(this).setMessage("Medicine saved successfully.").setPositiveButton("OK",(d,w)->pharmacyHome(pharmacy)).show();}).addOnFailureListener(e->showError(message(e)));});link("Back",()->pharmacyHome(pharmacy));}
+    private void myMedicines(){shell("My medicines");heading("Medicine listings","Your current medicine records.");FirebaseUser u=auth.getCurrentUser();db.collection("medicines").whereEqualTo("pharmacyId",u.getUid()).get().addOnSuccessListener(s->{if(s.isEmpty())body.addView(txt("You have not added medicines yet.",15,Color.GRAY,false));for(DocumentSnapshot d:s){String nm=d.getString("name"),pr=d.getString("price");LinearLayout row=new LinearLayout(this);row.setOrientation(1);row.setPadding(16,14,16,14);row.setBackground(bg(Color.WHITE,14));LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.bottomMargin=10;body.addView(row,lp);row.addView(txt(nm==null?"Medicine":nm,17,navy,true));row.addView(txt("Price: "+(pr==null?"-":pr),14,ink,false));Switch sw=new Switch(this);sw.setText("Available");sw.setChecked(Boolean.TRUE.equals(d.getBoolean("available")));row.addView(sw);sw.setOnCheckedChangeListener((v,on)->d.getReference().update("available",on));Button del=new Button(this);del.setText("Delete");row.addView(del);del.setOnClickListener(v->new AlertDialog.Builder(this).setMessage("Delete this listing?").setNegativeButton("Cancel",null).setPositiveButton("Delete",(a,c)->d.getReference().delete().addOnSuccessListener(z->myMedicines())).show());}}).addOnFailureListener(e->showError(message(e)));button("Back",()->dashboard());}
+    private void profile(){FirebaseUser u=auth.getCurrentUser();if(u==null)return;db.collection("users").document(u.getUid()).get().addOnSuccessListener(d->{shell("My account");heading("Account details","Your registered information");card(d.getString("name"),d.getString("email"),"Phone: "+d.getString("phone")+"\nAccount type: "+d.getString("role"));button("Back",()->dashboard());});}
+    private void card(String title,String sub,String detail){LinearLayout c=new LinearLayout(this);c.setOrientation(1);c.setPadding(17,16,17,16);c.setBackground(bg(Color.WHITE,15));LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-1,-2);p.bottomMargin=12;body.addView(c,p);c.addView(txt(title==null?"":title,18,navy,true));c.addView(txt(sub==null?"":sub,15,teal,true));TextView t=txt(detail==null?"":detail,14,ink,false);t.setPadding(0,7,0,0);c.addView(t);}
+    private void signOut(){auth.signOut();welcome();}
+    private void loading(boolean yes){if(yes){ProgressDialog pd=new ProgressDialog(this);pd.setMessage("Please wait...");pd.setCancelable(false);pd.show();root.setTag(pd);}else{Object x=root==null?null:root.getTag();if(x instanceof ProgressDialog)((ProgressDialog)x).dismiss();}}
+    private String message(Exception e){return e==null?"Unknown error":(e.getLocalizedMessage()==null?e.toString():e.getLocalizedMessage());}
+    private void showError(String s){new AlertDialog.Builder(this).setTitle("Omni Pharma").setMessage(s).setPositiveButton("OK",null).show();}
+}
